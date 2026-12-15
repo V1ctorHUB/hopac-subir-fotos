@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>HOPAC · Subir fotos de clase</title>
-<!-- Página del celular para el área de Música. No tiene configuración: el QR del sistema le pasa
-     el servidor, la clave pública y el código en el # de la dirección, así sirve para cualquier cuenta de Supabase. -->
+<title>HOPAC · Subir fotos</title>
+<!-- Página del celular de HOPAC: fotos de clase (Música) o imágenes de un paciente (áreas clínicas, m=p).
+     No tiene configuración: el QR del sistema le pasa el servidor, la clave pública y el código en el #
+     de la dirección, así sirve para cualquier cuenta de Supabase. Del paciente solo llega un código opaco. -->
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#151715);--sf:light-dark(#f6f6f3,#1c1f1c);--ln:light-dark(#e5e6e1,#2d312d);--ink:light-dark(#232622,#eceeea);--mu:light-dark(#6b6f69,#a3a8a1);--g:#6FAE2A;--gt:light-dark(#3f7d14,#a5d66b);--red:#F11E3B}
 *{box-sizing:border-box}
@@ -34,8 +35,8 @@ li.mal span{background:var(--red)}
 </head>
 <body>
 <main>
-  <div class="marca"><svg viewBox="0 0 52 52" aria-hidden="true"><defs><mask id="lu"><rect width="52" height="52" fill="#fff"/><circle cx="29.5" cy="22" r="13.5" fill="#000"/></mask></defs><rect width="52" height="52" fill="#6FAE2A"/><circle cx="25" cy="27" r="16" fill="#fff" mask="url(#lu)"/><circle cx="27" cy="29" r="5" fill="#fff"/><path d="M38 11.5c1.2-2.2 4.6-1.6 4.6 1 0 2.2-2.6 3.8-4.6 5.6-2-1.8-4.6-3.4-4.6-5.6 0-2.6 3.4-3.2 4.6-1z" fill="#F11E3B"/></svg>HOPAC · Música</div>
-  <h1 id="titulo">Fotos de clase</h1>
+  <div class="marca"><svg viewBox="0 0 52 52" aria-hidden="true"><defs><mask id="lu"><rect width="52" height="52" fill="#fff"/><circle cx="29.5" cy="22" r="13.5" fill="#000"/></mask></defs><rect width="52" height="52" fill="#6FAE2A"/><circle cx="25" cy="27" r="16" fill="#fff" mask="url(#lu)"/><circle cx="27" cy="29" r="5" fill="#fff"/><path d="M38 11.5c1.2-2.2 4.6-1.6 4.6 1 0 2.2-2.6 3.8-4.6 5.6-2-1.8-4.6-3.4-4.6-5.6 0-2.6 3.4-3.2 4.6-1z" fill="#F11E3B"/></svg><span id="marcaT">HOPAC</span></div>
+  <h1 id="titulo">Subir fotos</h1>
   <p class="mu" id="detalle">Revisando el código…</p>
   <div id="error" class="aviso" role="alert" hidden></div>
   <div id="acciones" hidden>
@@ -52,7 +53,10 @@ li.mal span{background:var(--red)}
 {
 const $=id=>document.getElementById(id);
 const p=new URLSearchParams(location.hash.slice(1));
-const URL_SB=(p.get('u')||'').replace(/\/+$/,''),CLAVE=p.get('k')||'',TOKEN=p.get('t')||'',BUCKET='fotos-clase';
+const URL_SB=(p.get('u')||'').replace(/\/+$/,''),CLAVE=p.get('k')||'',TOKEN=p.get('t')||'';
+const PACIENTE=p.get('m')==='p',BUCKET=PACIENTE?'imagenes-paciente':'fotos-clase';
+const AREAS={psi:'Psicología',med:'Medicina general',odo:'Odontología'};
+const horaC=t=>new Date(t).toLocaleTimeString('es-SV',{hour:'2-digit',minute:'2-digit',hour12:false});
 let ALBUM=null,enviadas=0,cola=Promise.resolve();
 
 const cab=extra=>({apikey:CLAVE,...(CLAVE.startsWith('eyJ')?{Authorization:'Bearer '+CLAVE}:{}),...extra});
@@ -74,7 +78,7 @@ const aBlob=(c,t,q)=>new Promise(r=>{try{c.toBlob(r,t,q)}catch(e){r(null)}});
 async function achicar(img,px,q){
   const w0=img.width||img.naturalWidth,h0=img.height||img.naturalHeight,k=Math.min(1,px/Math.max(w0,h0));
   const c=document.createElement('canvas');c.width=Math.round(w0*k);c.height=Math.round(h0*k);
-  const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
+  const x=c.getContext('2d');x.imageSmoothingQuality='high';x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
   let b=await aBlob(c,'image/webp',q);if(!b||b.type!=='image/webp')b=await aBlob(c,'image/jpeg',q);
   if(!b)throw new Error('No se pudo convertir la foto.');
   return {blob:b,w:c.width,h:c.height};
@@ -82,17 +86,28 @@ async function achicar(img,px,q){
 const ext=b=>b.type==='image/webp'?'webp':'jpg';
 const azar=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
 
+// Clase: foto de 1600 px y miniatura. Paciente: 2048 px como las imágenes clínicas del sistema, sin miniatura.
+async function subirClase(img){
+  const g=await achicar(img,1600,.8),m=await achicar(img,420,.7);
+  const base=`${ALBUM}/${TOKEN}/${azar()}`,ruta=`${base}.${ext(g.blob)}`,rutaMin=`${base}.min.${ext(m.blob)}`;
+  await api(`/storage/v1/object/${BUCKET}/${ruta}`,{cuerpo:g.blob,tipo:g.blob.type});
+  await api(`/storage/v1/object/${BUCKET}/${rutaMin}`,{cuerpo:m.blob,tipo:m.blob.type});
+  await api('/rest/v1/rpc/registrar_foto',{cuerpo:{p_token:TOKEN,p_ruta:ruta,p_ruta_min:rutaMin,p_ancho:g.w,p_alto:g.h,p_bytes:g.blob.size}});
+  return m.blob;
+}
+async function subirPaciente(img,file){
+  const g=await achicar(img,2048,.82),ruta=`${TOKEN}/${azar()}.${ext(g.blob)}`;
+  await api(`/storage/v1/object/${BUCKET}/${ruta}`,{cuerpo:g.blob,tipo:g.blob.type});
+  await api('/rest/v1/rpc/registrar_imagen_celular',{cuerpo:{p_token:TOKEN,p_ruta:ruta,p_ancho:g.w,p_alto:g.h,p_bytes:g.blob.size,p_orig_bytes:file.size,p_orig_tipo:file.type}});
+  return g.blob;
+}
 async function enviar(file){
   const li=document.createElement('li');li.innerHTML='<span>Enviando…</span>';$('lista').prepend(li);
   try{
     if(!file.type.startsWith('image/'))throw new Error('No es una foto.');
     let img;try{img=await decodificar(file)}catch(e){throw new Error('Formato no soportado.')}
-    const g=await achicar(img,1600,.8),m=await achicar(img,420,.7);if(img.close)img.close();
-    const im=document.createElement('img');im.alt='';im.src=URL.createObjectURL(m.blob);li.prepend(im);
-    const base=`${ALBUM}/${TOKEN}/${azar()}`,ruta=`${base}.${ext(g.blob)}`,rutaMin=`${base}.min.${ext(m.blob)}`;
-    await api(`/storage/v1/object/${BUCKET}/${ruta}`,{cuerpo:g.blob,tipo:g.blob.type});
-    await api(`/storage/v1/object/${BUCKET}/${rutaMin}`,{cuerpo:m.blob,tipo:m.blob.type});
-    await api('/rest/v1/rpc/registrar_foto',{cuerpo:{p_token:TOKEN,p_ruta:ruta,p_ruta_min:rutaMin,p_ancho:g.w,p_alto:g.h,p_bytes:g.blob.size}});
+    let vista;try{vista=PACIENTE?await subirPaciente(img,file):await subirClase(img)}finally{if(img.close)img.close()}
+    const im=document.createElement('img');im.alt='';im.src=URL.createObjectURL(vista);li.prepend(im);
     li.querySelector('span').textContent='Enviada';enviadas++;
     $('cuenta').textContent=enviadas===1?'1 foto enviada':`${enviadas} fotos enviadas`;
   }catch(e){li.className='mal';li.querySelector('span').textContent='No se envió';error(`${file.name||'Foto'}: ${e.message}`)}
@@ -105,11 +120,19 @@ function elegir(e){
 (async()=>{
   if(!/^https?:\/\/[^/\s]+$/.test(URL_SB)||!CLAVE||!/^[0-9a-f-]{36}$/i.test(TOKEN)){$('detalle').textContent='';return error('El enlace está incompleto. Escanee otra vez el QR que aparece en la computadora.')}
   try{
-    const r=await api('/rest/v1/rpc/info_subida',{cuerpo:{p_token:TOKEN}}),a=r&&r[0];
-    if(!a){$('detalle').textContent='';return error('Este código ya venció. Pida en la computadora un QR nuevo.')}
-    ALBUM=a.album_id;$('titulo').textContent=a.titulo;
-    const f=new Date(a.fecha+'T12:00').toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'});
-    $('detalle').textContent=`${f} · ${a.maestro} · sirve hasta las ${new Date(a.vence).toLocaleTimeString('es-SV',{hour:'2-digit',minute:'2-digit',hour12:false})}`;
+    if(PACIENTE){
+      const r=await api('/rest/v1/rpc/info_subida_paciente',{cuerpo:{p_token:TOKEN}}),a=r&&r[0];
+      if(!a){$('detalle').textContent='';return error('Este código ya venció. Pida en la computadora un QR nuevo.')}
+      $('marcaT').textContent=`HOPAC · ${AREAS[a.area]||'Expediente'}`;$('titulo').textContent='Imágenes del paciente';
+      $('detalle').textContent=`Llegan al expediente que está abierto en la computadora · sirve hasta las ${horaC(a.vence)}`;
+      $('estado').textContent='Las imágenes se envían solas al tomarlas o elegirlas. Se guardan en el expediente, no en este enlace.';
+    }else{
+      const r=await api('/rest/v1/rpc/info_subida',{cuerpo:{p_token:TOKEN}}),a=r&&r[0];
+      if(!a){$('detalle').textContent='';return error('Este código ya venció. Pida en la computadora un QR nuevo.')}
+      ALBUM=a.album_id;$('marcaT').textContent='HOPAC · Música';$('titulo').textContent=a.titulo;
+      const f=new Date(a.fecha+'T12:00').toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'});
+      $('detalle').textContent=`${f} · ${a.maestro} · sirve hasta las ${horaC(a.vence)}`;
+    }
     $('acciones').hidden=false;
   }catch(e){$('detalle').textContent='';error(e.message)}
 })();
