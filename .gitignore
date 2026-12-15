@@ -1,0 +1,5 @@
+docs/
+.impeccable/
+.DS_Store
+.env
+.env.*
