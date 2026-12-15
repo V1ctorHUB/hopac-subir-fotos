@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>HOPAC · Subir fotos de clase</title>
+<!-- Página del celular para el área de Música. No tiene configuración: el QR del sistema le pasa
+     el servidor, la clave pública y el código en el # de la dirección, así sirve para cualquier cuenta de Supabase. -->
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#151715);--sf:light-dark(#f6f6f3,#1c1f1c);--ln:light-dark(#e5e6e1,#2d312d);--ink:light-dark(#232622,#eceeea);--mu:light-dark(#6b6f69,#a3a8a1);--g:#6FAE2A;--gt:light-dark(#3f7d14,#a5d66b);--red:#F11E3B}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:20px 18px calc(28px + env(safe-area-inset-bottom))}
+main{max-width:480px;margin:0 auto}
+.marca{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.04em}
+.marca svg{width:34px;height:34px;border-radius:8px}
+h1{font-size:24px;line-height:1.2;margin:22px 0 4px}
+.mu{color:var(--mu);font-size:15px;margin:0}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:58px;margin-top:14px;border-radius:14px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);font:600 18px system-ui,sans-serif;cursor:pointer}
+.btn.pri{background:var(--g);border-color:var(--g);color:#122b0c}
+.btn svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn:focus-visible,input:focus-visible+.btn{outline:3px solid var(--g);outline-offset:2px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.cuenta{font-size:40px;font-weight:700;color:var(--gt);margin:26px 0 0}
+ul{list-style:none;padding:0;margin:14px 0 0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+li{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--sf)}
+li img{width:100%;height:100%;object-fit:cover;display:block}
+li span{position:absolute;inset:auto 0 0;font-size:12px;font-weight:700;padding:2px 4px;background:rgba(0,0,0,.55);color:#fff;text-align:center}
+li.mal span{background:var(--red)}
+.aviso{border:1px solid color-mix(in srgb,var(--red) 40%,transparent);background:color-mix(in srgb,var(--red) 7%,transparent);border-radius:14px;padding:14px 16px;margin-top:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="marca"><svg viewBox="0 0 52 52" aria-hidden="true"><defs><mask id="lu"><rect width="52" height="52" fill="#fff"/><circle cx="29.5" cy="22" r="13.5" fill="#000"/></mask></defs><rect width="52" height="52" fill="#6FAE2A"/><circle cx="25" cy="27" r="16" fill="#fff" mask="url(#lu)"/><circle cx="27" cy="29" r="5" fill="#fff"/><path d="M38 11.5c1.2-2.2 4.6-1.6 4.6 1 0 2.2-2.6 3.8-4.6 5.6-2-1.8-4.6-3.4-4.6-5.6 0-2.6 3.4-3.2 4.6-1z" fill="#F11E3B"/></svg>HOPAC · Música</div>
+  <h1 id="titulo">Fotos de clase</h1>
+  <p class="mu" id="detalle">Revisando el código…</p>
+  <div id="error" class="aviso" role="alert" hidden></div>
+  <div id="acciones" hidden>
+    <input id="camara" type="file" accept="image/*" capture="environment">
+    <label class="btn pri" for="camara"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Tomar foto</label>
+    <input id="galeria" type="file" accept="image/*" multiple>
+    <label class="btn" for="galeria"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="10.5" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>Elegir de la galería</label>
+    <p class="cuenta" id="cuenta" role="status" aria-live="polite"></p>
+    <p class="mu" id="estado">Las fotos se envían solas al tomarlas o elegirlas. Puede seguir tomando más.</p>
+    <ul id="lista" aria-label="Fotos enviadas"></ul>
+  </div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const p=new URLSearchParams(location.hash.slice(1));
+const URL_SB=(p.get('u')||'').replace(/\/+$/,''),CLAVE=p.get('k')||'',TOKEN=p.get('t')||'',BUCKET='fotos-clase';
+let ALBUM=null,enviadas=0,cola=Promise.resolve();
+
+const cab=extra=>({apikey:CLAVE,...(CLAVE.startsWith('eyJ')?{Authorization:'Bearer '+CLAVE}:{}),...extra});
+async function api(ruta,{metodo='POST',cuerpo,tipo='application/json'}={}){
+  let r;
+  try{r=await fetch(URL_SB+ruta,{method:metodo,headers:cab({'Content-Type':tipo}),body:tipo==='application/json'?JSON.stringify(cuerpo):cuerpo})}
+  catch(e){throw new Error('Sin conexión. Revise el internet del celular.')}
+  if(!r.ok){let m='';try{const j=await r.json();m=j.message||j.error||''}catch(e){}throw new Error(m||`El servidor respondió ${r.status}.`)}
+  const t=await r.text();return t?JSON.parse(t):null;
+}
+function error(m){$('error').textContent=m;$('error').hidden=false}
+
+// Igual que en el sistema: se achica y pasa a WebP antes de enviar (JPG en Safari, que no genera WebP).
+async function decodificar(file){
+  try{return await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){}
+  return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('formato'))};im.src=u});
+}
+const aBlob=(c,t,q)=>new Promise(r=>{try{c.toBlob(r,t,q)}catch(e){r(null)}});
+async function achicar(img,px,q){
+  const w0=img.width||img.naturalWidth,h0=img.height||img.naturalHeight,k=Math.min(1,px/Math.max(w0,h0));
+  const c=document.createElement('canvas');c.width=Math.round(w0*k);c.height=Math.round(h0*k);
+  const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
+  let b=await aBlob(c,'image/webp',q);if(!b||b.type!=='image/webp')b=await aBlob(c,'image/jpeg',q);
+  if(!b)throw new Error('No se pudo convertir la foto.');
+  return {blob:b,w:c.width,h:c.height};
+}
+const ext=b=>b.type==='image/webp'?'webp':'jpg';
+const azar=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
+
+async function enviar(file){
+  const li=document.createElement('li');li.innerHTML='<span>Enviando…</span>';$('lista').prepend(li);
+  try{
+    if(!file.type.startsWith('image/'))throw new Error('No es una foto.');
+    let img;try{img=await decodificar(file)}catch(e){throw new Error('Formato no soportado.')}
+    const g=await achicar(img,1600,.8),m=await achicar(img,420,.7);if(img.close)img.close();
+    const im=document.createElement('img');im.alt='';im.src=URL.createObjectURL(m.blob);li.prepend(im);
+    const base=`${ALBUM}/${TOKEN}/${azar()}`,ruta=`${base}.${ext(g.blob)}`,rutaMin=`${base}.min.${ext(m.blob)}`;
+    await api(`/storage/v1/object/${BUCKET}/${ruta}`,{cuerpo:g.blob,tipo:g.blob.type});
+    await api(`/storage/v1/object/${BUCKET}/${rutaMin}`,{cuerpo:m.blob,tipo:m.blob.type});
+    await api('/rest/v1/rpc/registrar_foto',{cuerpo:{p_token:TOKEN,p_ruta:ruta,p_ruta_min:rutaMin,p_ancho:g.w,p_alto:g.h,p_bytes:g.blob.size}});
+    li.querySelector('span').textContent='Enviada';enviadas++;
+    $('cuenta').textContent=enviadas===1?'1 foto enviada':`${enviadas} fotos enviadas`;
+  }catch(e){li.className='mal';li.querySelector('span').textContent='No se envió';error(`${file.name||'Foto'}: ${e.message}`)}
+}
+function elegir(e){
+  const fs=[...e.target.files];e.target.value='';$('error').hidden=true;
+  for(const f of fs)cola=cola.then(()=>enviar(f)); // de una en una: el celular no se queda sin memoria
+}
+
+(async()=>{
+  if(!/^https?:\/\/[^/\s]+$/.test(URL_SB)||!CLAVE||!/^[0-9a-f-]{36}$/i.test(TOKEN)){$('detalle').textContent='';return error('El enlace está incompleto. Escanee otra vez el QR que aparece en la computadora.')}
+  try{
+    const r=await api('/rest/v1/rpc/info_subida',{cuerpo:{p_token:TOKEN}}),a=r&&r[0];
+    if(!a){$('detalle').textContent='';return error('Este código ya venció. Pida en la computadora un QR nuevo.')}
+    ALBUM=a.album_id;$('titulo').textContent=a.titulo;
+    const f=new Date(a.fecha+'T12:00').toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'});
+    $('detalle').textContent=`${f} · ${a.maestro} · sirve hasta las ${new Date(a.vence).toLocaleTimeString('es-SV',{hour:'2-digit',minute:'2-digit',hour12:false})}`;
+    $('acciones').hidden=false;
+  }catch(e){$('detalle').textContent='';error(e.message)}
+})();
+window.addEventListener('hashchange',()=>location.reload()); // otro QR escaneado con esta página abierta
+$('camara').addEventListener('change',elegir);
+$('galeria').addEventListener('change',elegir);
+}
+</script>
+</body>
+</html>
